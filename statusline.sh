@@ -46,8 +46,12 @@ IFS= read -r -d '' input
 # window, including 1M for extended-context models. Deriving it instead from the
 # model id plus a reverse read of the transcript was both slower and wrong -- an
 # unrecognised id fell back to 200k and pinned a 36%-full 1M session at 100%.
-IFS=$'\t' read -r cwd model effort ctx_pct ctx_in ctx_max five_pct five_reset seven_pct < <(
-  jq -r '[
+# One value per line and mapfile, not @tsv and `IFS=$'\t' read`: tab is IFS
+# whitespace, so read collapses a run of tabs into one delimiter and an absent
+# field -- no effort, a null used_percentage -- shifts every later field left. That
+# is how the five-hour slot ended up rendering resets_at as "1787083800%".
+mapfile -t F < <(
+  jq -r '
     (.workspace.current_dir // .cwd // ""),
     (.model.display_name // ""),
     (.effort.level // ""),
@@ -57,8 +61,11 @@ IFS=$'\t' read -r cwd model effort ctx_pct ctx_in ctx_max five_pct five_reset se
     (.rate_limits.five_hour.used_percentage // ""),
     (.rate_limits.five_hour.resets_at // ""),
     (.rate_limits.seven_day.used_percentage // "")
-  ] | @tsv' <<< "$input"
+  ' <<< "$input"
 )
+cwd=${F[0]} model=${F[1]} effort=${F[2]}
+ctx_pct=${F[3]} ctx_in=${F[4]} ctx_max=${F[5]}
+five_pct=${F[6]} five_reset=${F[7]} seven_pct=${F[8]}
 
 bold=$'\033[1m'
 teal=$'\033[38;2;122;168;159m'
@@ -69,6 +76,11 @@ fg=$'\033[38;2;214;217;223m'
 dim=$'\033[38;2;104;108;116m'
 faint=$'\033[38;2;74;78;86m'
 reset=$'\033[0m'
+
+# Every number on this line is a percentage, so anything outside 0..100 is a
+# corrupt read, not a reading: a truncated limits cache once shifted the fields by
+# one and printed the reset timestamp as "1787083800%".
+pct_ok() { [[ $1 =~ ^[0-9]{1,3}$ ]] && (( $1 <= 100 )); }
 
 # Colour is spent only once a number deserves attention. A calm session should read
 # as calm; colour used to decorate the healthy state has nothing left to say when
@@ -148,7 +160,7 @@ fi
 if [[ -z $ctx_pct && $ctx_max =~ ^[0-9]+$ ]] && (( ctx_max > 0 )); then
   ctx_pct=$(( ctx_in * 100 / ctx_max ))
 fi
-if [[ $ctx_pct =~ ^[0-9] ]]; then
+if [[ $ctx_pct =~ ^[0-9] ]] && pct_ok "${ctx_pct%%.*}"; then
   ctx_int=${ctx_pct%%.*}
   tone "$ctx_int" 25 50
   # The jar fills at the same point the colour first warns, so glyph and colour
@@ -163,21 +175,28 @@ fi
 # "no usage" rather than "not known yet". The window is account-wide and clock-based,
 # so the previous session's figure is still meaningful: it is cached and shown faint
 # and unbolded until live data replaces it.
-limits="${TMPDIR:-/tmp}/.ccstatus-limits"
+limits="${TMPDIR:-/tmp}/.ccstatus-limits-${UID:-$(id -u)}"
 now=${EPOCHSECONDS:-$(date +%s)}
 stale=0
 if [[ $five_pct =~ ^[0-9] ]]; then
-  printf '%s %s %s\n' "${five_pct%%.*}" "${five_reset:-0}" "${seven_pct%%.*}" > "$limits" 2>/dev/null
+  # Written through a temp file and renamed: `> $limits` truncates first, so a
+  # script cancelled between the open and the write leaves an empty cache behind,
+  # and the next session reads the field after the one it thinks it is reading.
+  # rename(2) is atomic, so a reader sees either the old line or the whole new one.
+  tmp="$limits.$$"
+  printf '%s %s %s\n' "${five_pct%%.*}" "${five_reset:-0}" "${seven_pct%%.*}" > "$tmp" 2>/dev/null \
+    && mv -f "$tmp" "$limits" 2>/dev/null || rm -f "$tmp" 2>/dev/null
 elif [[ -r $limits ]]; then
   read -r cached_five cached_reset cached_seven < "$limits"
-  # Only trust it while the window it describes has not already rolled over.
-  if [[ $cached_reset =~ ^[0-9]+$ ]] && (( cached_reset > now )); then
+  # Only trust it while the window it describes has not already rolled over, and
+  # only if it still looks like a percentage.
+  if pct_ok "$cached_five" && [[ $cached_reset =~ ^[0-9]+$ ]] && (( cached_reset > now )); then
     five_pct=$cached_five five_reset=$cached_reset stale=1
-    [[ -z $seven_pct && $cached_seven =~ ^[0-9]+$ ]] && seven_pct=$cached_seven
+    [[ -z $seven_pct ]] && pct_ok "$cached_seven" && seven_pct=$cached_seven
   fi
 fi
 
-if [[ $five_pct =~ ^[0-9] ]]; then
+if [[ $five_pct =~ ^[0-9] ]] && pct_ok "${five_pct%%.*}"; then
   five_int=${five_pct%%.*}
   tone "$five_int"
   if (( stale )); then
@@ -204,7 +223,7 @@ else
 fi
 
 # --- weekly limit: absent until it is worth knowing ---------------------------
-if [[ $seven_pct =~ ^[0-9] ]]; then
+if [[ $seven_pct =~ ^[0-9] ]] && pct_ok "${seven_pct%%.*}"; then
   seven_int=${seven_pct%%.*}
   if (( seven_int >= 40 )); then
     tone "$seven_int"
