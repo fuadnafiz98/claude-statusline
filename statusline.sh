@@ -34,10 +34,10 @@ if [[ ${CC_STATUSLINE_ICONS:-1} == 1 ]]; then
   # icon would visibly grow and shrink as the number crossed a threshold.
   CTX_SLICES=($'\U000F0A9E' $'\U000F0A9F' $'\U000F0AA0' $'\U000F0AA1' \
               $'\U000F0AA2' $'\U000F0AA3' $'\U000F0AA4' $'\U000F0AA5')
-  # md-alert. The weekly figure is only drawn near the ceiling now, so it is a
-  # warning wherever it appears -- a calendar glyph said "here is a date", which
-  # was never the point of it. Override with CC_STATUSLINE_WEEK_ICON.
-  I_WEEK=${CC_STATUSLINE_WEEK_ICON:-$'\U000F0026'}
+  # md-car-speed-limiter: a limit being approached, which is what the segment now
+  # means -- it is only drawn near the ceiling. A calendar glyph said "here is a
+  # date", which was never the point. Override with CC_STATUSLINE_WEEK_ICON.
+  I_WEEK=${CC_STATUSLINE_WEEK_ICON:-$'\U000F190E'}
   I_DIRTY=$'●'               # uncommitted changes in the worktree
 else
   I_GIT='git'; I_CTX_LOW='ctx'; I_CTX_HIGH='ctx'; CTX_SLICES=(5h 5h 5h 5h 5h 5h 5h 5h)
