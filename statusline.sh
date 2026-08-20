@@ -7,10 +7,9 @@
 # followed by a bold value, twice the gap between groups. A divider glyph is one
 # more mark competing for attention in a line that is only read peripherally.
 #
-# Values are unpadded and sit flush against their glyph: the glyph already carries
-# side bearing, so a space after it read as two and the pairs stopped looking like
-# pairs. One space between groups is then enough separation, because proximity
-# inside a pair is tighter than proximity between them.
+# Values are deliberately unpadded. Padding them to a fixed width put a second
+# space between every icon and its number, and a gap inside a pair reads worse
+# than the tail of the line moving one column when a value crosses 10% or 100%.
 #
 # Glyphs are \u escapes, not pasted characters: these codepoints live in the
 # Private Use Area and do not survive every copy, paste and editor round trip.
@@ -105,7 +104,7 @@ tone() {
   R_gauge=${CTX_SLICES[idx-1]}
 }
 
-sep=" "
+sep="  "
 out="${bold}${teal}${cwd##*/}${reset}"
 
 # --- branch read straight out of .git, because git symbolic-ref costs ~16ms ----
@@ -145,7 +144,7 @@ if [[ -n $gitdir && -r $gitdir/HEAD ]]; then
     printf '%s %s\n' "$now" "$cached" > "$stamp" 2>/dev/null
   fi
 
-  out+="${sep}${dim}${I_GIT}${reset}${bold}${rose}${branch}${reset}"
+  out+="${sep}${dim}${I_GIT}${reset} ${bold}${rose}${branch}${reset}"
   [[ $cached == dirty ]] && out+=" ${amber}${I_DIRTY}${reset}"
 fi
 
@@ -170,7 +169,7 @@ if [[ $ctx_pct =~ ^[0-9] ]] && pct_ok "${ctx_pct%%.*}"; then
   # The jar fills at the same point the colour first warns, so glyph and colour
   # never disagree about which side of a threshold you are on.
   ctx_icon=$I_CTX_LOW; (( ctx_int >= 25 )) && ctx_icon=$I_CTX_HIGH
-  out+="${sep}${R_tone}${ctx_icon}${reset}${bold}${R_tone}${ctx_int}%${reset}"
+  out+="${sep}${R_tone}${ctx_icon}${reset} ${bold}${R_tone}${ctx_int}%${reset}"
 fi
 
 # --- five hour limit, with time until it resets --------------------------------
@@ -204,9 +203,9 @@ if [[ $five_pct =~ ^[0-9] ]] && pct_ok "${five_pct%%.*}"; then
   five_int=${five_pct%%.*}
   tone "$five_int"
   if (( stale )); then
-    out+="${sep}${faint}${R_gauge}${five_int}%${reset}"
+    out+="${sep}${faint}${R_gauge} ${five_int}%${reset}"
   else
-    out+="${sep}${R_tone}${R_gauge}${reset}${bold}${R_tone}${five_int}%${reset}"
+    out+="${sep}${R_tone}${R_gauge}${reset} ${bold}${R_tone}${five_int}%${reset}"
   fi
   if [[ $five_reset =~ ^[0-9]+$ ]]; then
     left=$(( five_reset - now ))
@@ -223,7 +222,7 @@ else
   # Never seen a figure on this machine: hold the slot so the line does not
   # reflow the moment the first response lands.
   tone 0
-  out+="${sep}${faint}${R_gauge}--%${reset}"
+  out+="${sep}${faint}${R_gauge} --%${reset}"
 fi
 
 # --- weekly limit: absent until it is worth knowing ---------------------------
@@ -235,7 +234,7 @@ if [[ $seven_pct =~ ^[0-9] ]] && pct_ok "${seven_pct%%.*}"; then
   seven_int=${seven_pct%%.*}
   if (( seven_int >= WEEK_AT )); then
     tone "$seven_int" "$WEEK_AT" 95
-    out+="${sep}${R_tone}${I_WEEK}${reset}${bold}${R_tone}${seven_int}%${reset}"
+    out+=" ${R_tone}${I_WEEK}${reset}${bold}${R_tone}${seven_int}%${reset}"
   fi
 fi
 
