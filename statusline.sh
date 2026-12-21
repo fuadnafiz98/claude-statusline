@@ -53,9 +53,12 @@ IFS= read -r -d '' input
 # whitespace, so read collapses a run of tabs into one delimiter and an absent
 # field -- no effort, a null used_percentage -- shifts every later field left. That
 # is how the five-hour slot ended up rendering resets_at as "1787083800%".
+# Newlines inside a value are flattened in jq, because one would split it into
+# two lines and shift every later field -- and the numeric ones reach (( )),
+# where bash evaluates array subscripts, so a smuggled a[$(cmd)] would run.
 mapfile -t F < <(
   jq -r '
-    (.workspace.current_dir // .cwd // ""),
+   ((.workspace.current_dir // .cwd // ""),
     (.model.display_name // ""),
     (.effort.level // ""),
     (.context_window.used_percentage // ""),
@@ -68,12 +71,22 @@ mapfile -t F < <(
     (.rate_limits.five_hour.used_percentage // ""),
     (.rate_limits.five_hour.resets_at // ""),
     (.rate_limits.seven_day.used_percentage // ""),
-    (.rate_limits.seven_day.resets_at // "")
+    (.rate_limits.seven_day.resets_at // ""))
+   | tostring | gsub("[\\r\\n]"; " ")
   ' <<< "$input"
 )
 cwd=${F[0]} model=${F[1]} effort=${F[2]}
 ctx_pct=${F[3]} ctx_in=${F[4]} ctx_max=${F[5]} ctx_used=${F[6]}
 five_pct=${F[7]} five_reset=${F[8]} seven_pct=${F[9]} seven_reset=${F[10]}
+# Belt and braces: nothing that is not digits reaches arithmetic.
+[[ $ctx_in =~ ^[0-9]+$ ]] || ctx_in=0
+[[ $ctx_max =~ ^[0-9]+$ ]] || ctx_max=0
+
+# Caches live in a directory only this user can write. A fixed name in a shared
+# /tmp (TMPDIR is unset on most Linux) let anyone plant a symlink there and have
+# the next render write through it.
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline"
+[[ -d $cache ]] || mkdir -p -m 700 "$cache" 2>/dev/null
 
 bold=$'\033[1m'
 teal=$'\033[38;2;122;168;159m'
@@ -170,9 +183,10 @@ if [[ -n $gitdir && -r $gitdir/HEAD ]]; then
   # so it is cached for a few seconds. A marker that is a moment stale beats a
   # status line that gets cancelled before it paints.
   now=${EPOCHSECONDS:-$(date +%s)}
-  stamp="${TMPDIR:-/tmp}/.ccstatus-${cwd//\//_}"
+  stamp="$cache/dirty${cwd//\//_}"
   cached_at=0 cached=''
   [[ -r $stamp ]] && read -r cached_at cached < "$stamp"
+  [[ $cached_at =~ ^[0-9]+$ ]] || cached_at=0
   if (( now - cached_at >= 3 )); then
     if git -C "$cwd" diff --quiet --ignore-submodules 2>/dev/null \
        && git -C "$cwd" diff --cached --quiet --ignore-submodules 2>/dev/null; then
@@ -230,7 +244,7 @@ fi
 # "no usage" rather than "not known yet". The window is account-wide and clock-based,
 # so the previous session's figure is still meaningful: it is cached and shown faint
 # and unbolded until live data replaces it.
-limits="${TMPDIR:-/tmp}/.ccstatus-limits-${UID:-$(id -u)}"
+limits="$cache/limits"
 now=${EPOCHSECONDS:-$(date +%s)}
 stale=0
 if [[ $five_pct =~ ^[0-9] ]]; then
