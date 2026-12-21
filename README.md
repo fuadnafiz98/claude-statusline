@@ -8,32 +8,33 @@ renders in about 12 ms.
 
 Colour and glyph escalate together, so a glance is enough.
 
-Context at 27%: amber, with the jar filled. The dot after the branch marks
-uncommitted changes.
+A calm context window (53K of 1M), the five-hour limit at 18% with its reset
+countdown, and the weekly limit past 90%: amber, with the time until it resets.
+The dot after the branch marks uncommitted changes, and the countdowns sit
+dimmer than the model name so the numbers lead.
 
-![Context window at 27% in amber, with an uncommitted-changes dot](docs/preview-context-warning.png)
+![Status line with 53K/1M context, five-hour limit at 18% and weekly limit at 93%](docs/preview.png)
 
-Past 50% it turns red. The five-hour limit alongside it is still neutral at 45%,
-because the two metrics escalate on different thresholds.
+The same line at 1x:
 
-![Context window at 51% in red](docs/preview-context-critical.png)
+![The same status line at 1x](docs/preview-1x.png)
 
 Every state, as text:
 
 ```
-calm                my-project   dev  Opus 5 high  󱘲 12%  󰪟 22% 2h34m
-context warning     my-project   dev  Opus 5 high  󰆼 34%  󰪟 22% 2h34m
-context critical    my-project   dev  Opus 5 high  󰆼 63%  󰪟 22% 2h34m
-limit running out   my-project   dev  Opus 5 high  󰆼 63%  󰪤 87% 2h34m
-weekly limit shown  my-project   dev  Opus 5 high  󰆼 63%  󰪤 87% 2h34m  󰃭 55%
-uncommitted changes my-project   main ●  Opus 5 high  󱘲 12%  󰪟 22% 2h34m
-limits not known yet  my-project   main  Opus 5 high  󱘲 12%  󰪞 --%
+calm                my-project   dev  Opus 5 high  󱘲 24K/200K  󰪟 22% 2h34m
+context warning     my-project   dev  Opus 5 high  󰆼 68K/200K  󰪟 22% 2h34m
+context critical    my-project   dev  Opus 5 high  󰆼 126K/200K  󰪟 22% 2h34m
+limit running out   my-project   dev  Opus 5 high  󰆼 126K/200K  󰪤 87% 2h34m
+weekly limit shown  my-project   dev  Opus 5 high  󰆼 126K/200K  󰪤 87% 2h34m   91% 2d6h
+uncommitted changes my-project   main ●  Opus 5 high  󱘲 24K/200K  󰪟 22% 2h34m
+limits not known yet  my-project   main  Opus 5 high  󱘲 24K/200K  󰪞 --%
 ```
 
 Without a Nerd Font (`CC_STATUSLINE_ICONS=0`):
 
 ```
-my-project  git main *  Opus 5 high  ctx 12%  5h 22% 2h34m
+my-project  git main *  Opus 5 high  ctx 24K/200K  5h 22% 2h34m
 ```
 
 ## Install
@@ -44,9 +45,10 @@ cd claude-statusline
 ./install.sh
 ```
 
-The installer symlinks `statusline.sh` into `~/.claude/`, points `settings.json` at it
-with `refreshInterval: 1`, backs up anything it replaces, and prints a sample render.
-Because it is a symlink, edits in the checkout take effect immediately.
+The installer symlinks `statusline.sh` into `~/.claude/`, points `settings.json` at
+it, sets auto-compact to fire at 500k tokens (half of a 1M window), backs up
+anything it replaces, and prints a sample render. Because it is a symlink, edits
+in the checkout take effect immediately.
 
 To do it by hand, add to `~/.claude/settings.json`:
 
@@ -54,14 +56,17 @@ To do it by hand, add to `~/.claude/settings.json`:
 {
   "statusLine": {
     "type": "command",
-    "command": "bash /path/to/claude-statusline/statusline.sh",
-    "refreshInterval": 1
-  }
+    "command": "bash /path/to/claude-statusline/statusline.sh"
+  },
+  "autoCompactEnabled": true,
+  "autoCompactWindow": 500000
 }
 ```
 
-`refreshInterval` keeps the reset countdown moving while the session is idle. One
-second is the documented minimum.
+Do not set `refreshInterval`. Claude Code already parks an exhausted five-hour
+window and resumes when it reopens; polling the status line every second only
+repainted the leftover countdown on top of that timer. The countdown still
+updates on messages and tool calls.
 
 ## What it shows
 
@@ -71,9 +76,9 @@ second is the documented minimum.
 | ` branch` | found by walking up for `.git`, so subdirectories of a monorepo still show it |
 | `●` | uncommitted changes in the worktree |
 | model | dimmest tier: it changes once a session, so it should not compete with numbers that change constantly |
-| `󰆼 nn%` | context window used. The jar is hollow below 25%, filled above |
-| `󰪠 nn% 2h34m` | five-hour limit and time until it resets. An eight-step pie fills as it is consumed |
-| `󰃭 nn%` | weekly limit, shown only past 40% |
+| `󰆼 nnK/nnK` | context window: tokens used / window size (`CC_STATUSLINE_CTX=pct` shows a percentage). The jar is hollow below 25%, filled above |
+| `󰪠 nn% 2h34m` | five-hour limit and time until it resets. An eight-step pie fills as it is consumed. The leftover is omitted once the window is exhausted — Claude Code waits that out itself |
+| ` nn%` | weekly limit, shown only past 90%, with time until it resets |
 
 ### Colour
 
@@ -92,6 +97,12 @@ Nothing is coloured until it deserves attention, so a calm session reads as calm
 | Variable | Effect |
 | --- | --- |
 | `CC_STATUSLINE_ICONS=0` | text labels instead of Nerd Font glyphs |
+| `CC_STATUSLINE_WEEK_AT` | weekly segment appears from this percentage (default `90`) |
+| `CC_STATUSLINE_WEEK_ICON` | override the weekly glyph |
+
+`autoCompactWindow` is a Claude Code setting, not a status-line variable. The
+installer sets it to `500000` so a turn that crosses 50% of a 1M window
+compacts instead of waiting for the default ceiling.
 
 Colours, thresholds and glyphs are named values in the first 60 lines of
 `statusline.sh`. It is one file and meant to be edited.

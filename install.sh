@@ -20,19 +20,28 @@ fi
 ln -sfn "$REPO/statusline.sh" "$LINK"
 echo "linked $LINK -> $REPO/statusline.sh"
 
-# refreshInterval keeps the reset countdown and the limit figures moving while the
-# session sits idle; 1 is the documented minimum.
+# No refreshInterval: Claude Code already waits out an exhausted five-hour
+# window and resumes on its own. Polling the status line every second only
+# repainted the leftover countdown on top of that timer.
+# autoCompactWindow 500000 is half of the 1M window Fable/Sonnet/Opus [1m]
+# expose, so a turn that crosses 50% compacts instead of rotting toward the
+# default auto-compact ceiling.
 if [[ -f $SETTINGS ]]; then
   cp "$SETTINGS" "$SETTINGS.bak-$(date +%Y%m%d-%H%M%S)"
   tmp=$(mktemp)
   jq --arg cmd "bash $LINK" \
-     '.statusLine = {type: "command", command: $cmd, refreshInterval: 1}' \
+     '.statusLine = {type: "command", command: $cmd}
+      | del(.statusLine.refreshInterval)
+      | .autoCompactEnabled = true
+      | .autoCompactWindow = 500000' \
      "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
   echo "settings.json statusLine updated (previous copy backed up)"
 else
   cat > "$SETTINGS" <<JSON
 {
-  "statusLine": { "type": "command", "command": "bash $LINK", "refreshInterval": 1 }
+  "statusLine": { "type": "command", "command": "bash $LINK" },
+  "autoCompactEnabled": true,
+  "autoCompactWindow": 500000
 }
 JSON
   echo "created $SETTINGS"
